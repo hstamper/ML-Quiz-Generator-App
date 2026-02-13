@@ -1,0 +1,83 @@
+[
+  {
+    "date": "2026-02-11T15:42:13.181294",
+    "score": 6,
+    "total": 10,
+    "percentage": 60,
+    "details": [
+      {
+        "question": "What is the basic principle behind the K-Nearest Neighbors (KNN) algorithm?",
+        "selected": "B) It finds the K closest data points to make predictions based on similarity",
+        "correct_option": "B) It finds the K closest data points to make predictions based on similarity",
+        "is_correct": true,
+        "explanation": "KNN works on the principle that similar data points exist close to each other in feature space. It makes predictions by finding the K closest neighbors and using their values for classification (majority vote) or regression (average)."
+      },
+      {
+        "question": "What is a key disadvantage of KNN compared to other machine learning algorithms?",
+        "selected": "C) It is computationally expensive during prediction and requires storing the entire dataset",
+        "correct_option": "C) It is computationally expensive during prediction and requires storing the entire dataset",
+        "is_correct": true,
+        "explanation": "KNN is a lazy learner that stores the entire training dataset and computes distances to all training points for each prediction, making it computationally expensive and memory-intensive, especially for large datasets."
+      },
+      {
+        "question": "What is the 'curse of dimensionality' in the context of KNN?",
+        "selected": "B) As dimensions increase, data becomes sparse and distance becomes less meaningful",
+        "correct_option": "B) As dimensions increase, data becomes sparse and distance becomes less meaningful",
+        "is_correct": true,
+        "explanation": "As the number of features increases, data points become sparse in the high-dimensional space, making the concept of 'closeness' or 'nearest neighbor' less meaningful, which results in poor model performance."
+      },
+      {
+        "question": "Which technique can help handle imbalanced datasets in KNN?",
+        "selected": "C) Applying SMOTE (Synthetic Minority Over-sampling Technique)",
+        "correct_option": "C) Applying SMOTE (Synthetic Minority Over-sampling Technique)",
+        "is_correct": true,
+        "explanation": "SMOTE generates synthetic samples of the minority class to balance the dataset, preventing the majority class from dominating KNN predictions due to majority voting."
+      },
+      {
+        "question": "In KNN regression, how is the prediction made for a new data point?",
+        "selected": "D) By selecting the target value of the single nearest neighbor",
+        "correct_option": "B) By taking the mean or median of the target values of nearest neighbors",
+        "is_correct": false,
+        "explanation": "In KNN regression, the predicted value is calculated as the mean (or median) of the target values of the k-nearest neighbors, or as a weighted average where closer neighbors have more influence."
+      },
+      {
+        "question": "What is weighted KNN and when is it useful?",
+        "selected": "B) It gives more influence to closer neighbors in the prediction",
+        "correct_option": "B) It gives more influence to closer neighbors in the prediction",
+        "is_correct": true,
+        "explanation": "Weighted KNN assigns higher weights to closer neighbors, reducing the influence of distant neighbors on predictions. This helps reduce the impact of outliers and can improve performance when data has varied densities."
+      },
+      {
+        "question": "Why is data scaling/normalization crucial for KNN?",
+        "selected": "B) It prevents features with larger scales from dominating distance calculations",
+        "correct_option": "B) It prevents features with larger scales from dominating distance calculations",
+        "is_correct": true,
+        "explanation": "KNN is distance-based, so features with larger ranges or different units can dominate the distance metric, leading to biased results. Scaling ensures all features contribute equally to distance calculations."
+      },
+      {
+        "question": "Which data structure can be used to optimize KNN search for large datasets?",
+        "selected": "B) Linked lists",
+        "correct_option": "C) k-d Trees and Ball Trees",
+        "is_correct": false,
+        "explanation": "k-d Trees and Ball Trees are specialized data structures that organize points to allow efficient nearest neighbor search, reducing complexity from O(n) to approximately O(log n) for moderate dimensions."
+      },
+      {
+        "question": "What happens when you use a very small value of k (e.g., k=1) in KNN?",
+        "selected": "A) The model becomes too simple and underfits",
+        "correct_option": "B) The model becomes sensitive to noise and prone to overfitting",
+        "is_correct": false,
+        "explanation": "A small k value makes the model highly sensitive to local variations and noise in the data, leading to high variance and overfitting. The model will be influenced by individual noisy data points."
+      },
+      {
+        "question": "Which distance metric is most commonly used in KNN?",
+        "selected": "B) Cosine Similarity",
+        "correct_option": "C) Euclidean Distance",
+        "is_correct": false,
+        "explanation": "Euclidean distance is the most common distance metric used in KNN as it measures the straight-line distance between two points, which works well for most continuous numerical features."
+      }
+    ],
+    "sources": [
+      "KNN.pdf"
+    ]
+  }
+]

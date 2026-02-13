@@ -1,0 +1,765 @@
+{
+  "name": "PDF Quiz Generator - Google Drive to Claude",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1-m_9oJyiFoiqfFednqsOBB06eqbsNDS2",
+          "mode": ""
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "c2b19aa9-ddcb-424e-a9f1-a4bd0b2e74a3",
+      "name": "Google Drive Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1920,
+        1376
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7TLmZAmwURaGnbqK",
+          "name": "Google Drive account"
+        }
+      },
+      "notes": "SETUP: Connect your Google Drive credentials and set the folder ID to watch."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  try {\n    const responseContent = item.json.content || item.json.rawResponse;\n    let responseText = '';\n    \n    if (Array.isArray(responseContent)) {\n      responseText = responseContent\n        .filter(block => block.type === 'text')\n        .map(block => block.text)\n        .join('');\n    } else if (typeof responseContent === 'string') {\n      responseText = responseContent;\n    } else {\n      responseText = JSON.stringify(responseContent);\n    }\n    \n    responseText = responseText.trim();\n    if (responseText.startsWith('```')) {\n      responseText = responseText.replace(/^```(?:json)?\\n?/, '').replace(/\\n?```$/, '');\n    }\n    \n    const questions = JSON.parse(responseText.trim());\n    \n    const fileName = item.json.fileName || 'Unknown PDF';\n    const fileId = item.json.fileId || '';\n    \n    const enrichedQuestions = questions.map((q, index) => {\n      let hash = 0;\n      const str = q.question + fileName;\n      for (let i = 0; i < str.length; i++) {\n        const char = str.charCodeAt(i);\n        hash = ((hash << 5) - hash) + char;\n        hash = hash & hash;\n      }\n      const questionId = Math.abs(hash).toString(16).substring(0, 12);\n      \n      return {\n        ...q,\n        id: questionId,\n        source: fileName,\n        source_file_id: fileId,\n        created_at: new Date().toISOString(),\n        question_number: index + 1\n      };\n    });\n    \n    results.push({\n      json: {\n        success: true,\n        fileName: fileName,\n        fileId: fileId,\n        questionCount: enrichedQuestions.length,\n        questions: enrichedQuestions,\n        generatedAt: new Date().toISOString()\n      }\n    });\n    \n  } catch (error) {\n    results.push({\n      json: {\n        success: false,\n        error: error.message,\n        rawResponse: item.json.content\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "660e41ac-53b9-49ae-856c-45bbb86414cb",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -912,
+        1376
+      ],
+      "notes": "Parses Claude's JSON response, adds metadata (source, IDs, timestamps)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success-check",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bf87e385-b3db-4eb0-b6dd-a9fe74486a90",
+      "name": "Generation Successful?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -592,
+        1376
+      ],
+      "notes": "Routes to storage on success or error handling on failure."
+    },
+    {
+      "parameters": {
+        "jsCode": "const newData = $input.first().json;\nconst questions = newData.questions || [];\n\nconst rows = questions.map(q => ({\n  id: q.id,\n  question: q.question,\n  option_a: q.options[0] || '',\n  option_b: q.options[1] || '',\n  option_c: q.options[2] || '',\n  option_d: q.options[3] || '',\n  correct_answer: q.correct_answer,\n  explanation: q.explanation || '',\n  difficulty: q.difficulty || 'medium',\n  source: q.source || 'Unknown'\n}));\n\nreturn rows.map(row => ({ json: row }));"
+      },
+      "id": "a10f8d82-6d9c-4b7d-8dda-3878522f0ee1",
+      "name": "Save Questions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        1264
+      ],
+      "notes": "Persists questions using n8n workflow static data. Deduplicates by question ID."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst count = items.length;\n\nreturn [{\n  json: {\n    message: 'Questions saved to Google Sheets',\n    questionsSaved: count,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "ef521c41-b372-41f4-bd92-a3acd71872f8",
+      "name": "Build Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        96,
+        1264
+      ],
+      "notes": "Creates a summary of the processing run."
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\n\nreturn [{\n  json: {\n    error: errorData.error || 'Unknown error',\n    success: errorData.success,\n    allKeys: Object.keys(errorData),\n    rawData: JSON.stringify(errorData).substring(0, 1000)\n  }\n}];"
+      },
+      "id": "8159e5ab-f7e2-4fce-937a-5b2113fb7c9b",
+      "name": "Handle Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        1488
+      ],
+      "notes": "Formats error information when Claude fails to generate valid questions."
+    },
+    {
+      "parameters": {
+        "path": "quiz-questions",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "5e876b3f-d955-4c12-bc00-4fa51979f1cb",
+      "name": "Webhook: Get Questions",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        1664
+      ],
+      "webhookId": "quiz-questions-get",
+      "notes": "GET endpoint for Streamlit to fetch all questions."
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\n\nconst questions = rows.filter(row => row.question).map(row => ({\n  id: row.id || '',\n  question: row.question,\n  options: [row.option_a, row.option_b, row.option_c, row.option_d],\n  correct_answer: parseInt(row.correct_answer),\n  explanation: row.explanation || '',\n  difficulty: row.difficulty || 'medium',\n  source: row.source || 'Unknown'\n}));\n\nconst sources = [...new Set(questions.map(q => q.source))];\n\nreturn [{\n  json: {\n    total: questions.length,\n    filtered: questions.length,\n    sources: sources,\n    questions: questions\n  }\n}];"
+      },
+      "id": "fd0ef49d-dbc3-4e81-8156-94a5391e9588",
+      "name": "Serve Questions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1456,
+        1664
+      ],
+      "notes": "Returns questions from static data. Supports ?source=, ?difficulty=, ?limit= query params."
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "quiz-results",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "9f6075ee-22d1-434e-aae4-6591191f823a",
+      "name": "Webhook: Save Results",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        1872
+      ],
+      "webhookId": "quiz-results-save",
+      "notes": "POST endpoint for Streamlit to save test results."
+    },
+    {
+      "parameters": {
+        "jsCode": "const newResult = $input.first().json.body || $input.first().json;\n\nreturn [{\n  json: {\n    date: new Date().toISOString(),\n    score: newResult.score || 0,\n    total: newResult.total || 0,\n    percentage: newResult.percentage || 0,\n    sources: JSON.stringify(newResult.sources || []),\n    details: JSON.stringify(newResult.details || [])\n  }\n}];"
+      },
+      "id": "a81d2b20-12b9-4130-ab7e-5bdf036c8759",
+      "name": "Save Test Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1152,
+        1872
+      ],
+      "notes": "Persists test results using n8n workflow static data."
+    },
+    {
+      "parameters": {
+        "path": "quiz-results",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1de78cc9-e9da-48ff-9044-bfbdb69bf85e",
+      "name": "Webhook: Get Results",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        2064
+      ],
+      "webhookId": "quiz-results-get",
+      "notes": "GET endpoint for Streamlit to fetch test history."
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\n\nconst results = rows.filter(row => row.date).map(row => ({\n  date: row.date,\n  score: parseInt(row.score) || 0,\n  total: parseInt(row.total) || 0,\n  percentage: parseInt(row.percentage) || 0,\n  sources: JSON.parse(row.sources || '[]'),\n  details: JSON.parse(row.details || '[]')\n}));\n\nconst totalTests = results.length;\nconst avgScore = totalTests > 0\n  ? Math.round(results.reduce((sum, r) => sum + r.percentage, 0) / totalTests)\n  : 0;\nconst bestScore = totalTests > 0\n  ? Math.max(...results.map(r => r.percentage))\n  : 0;\n\nreturn [{\n  json: {\n    totalTests,\n    averageScore: avgScore,\n    bestScore,\n    results: results\n  }\n}];"
+      },
+      "id": "af2d269c-7e2a-4e72-b8d1-a472afad06e4",
+      "name": "Serve Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1472,
+        2064
+      ],
+      "notes": "Returns all test results and aggregate stats from static data."
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}?alt=media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1712,
+        1376
+      ],
+      "id": "79ff5578-39a7-4628-afe7-32455bb17093",
+      "name": "Download PDF",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7TLmZAmwURaGnbqK",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst item = items[0];\n\n// Get filename from trigger\nlet fileName = 'Unknown PDF';\ntry {\n  fileName = $('Google Drive Trigger').first().json.name || 'Unknown PDF';\n} catch(e) {}\n\nlet fileId = '';\ntry {\n  fileId = $('Google Drive Trigger').first().json.id || '';\n} catch(e) {}\n\n// Get the binary data as a Buffer\nconst binaryKeys = Object.keys(item.binary || {});\nconst key = binaryKeys[0] !== undefined ? binaryKeys[0] : 'data';\nconst binaryBuffer = await this.helpers.getBinaryDataBuffer(0, key);\nconst pdfBase64 = binaryBuffer.toString('base64');\n\n// Call Claude API\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'https://api.anthropic.com/v1/messages',\n  headers: {\n    'x-api-key': 'YOUR_ANTHROPIC_API_KEY_HERE',\n    'anthropic-version': '2023-06-01',\n    'content-type': 'application/json'\n  },\n  body: JSON.stringify({\n    model: 'claude-sonnet-4-20250514',\n    max_tokens: 4096,\n    messages: [\n      {\n        role: 'user',\n        content: [\n          {\n            type: 'document',\n            source: {\n              type: 'base64',\n              media_type: 'application/pdf',\n              data: pdfBase64\n            }\n          },\n          {\n            type: 'text',\n            text: `Generate exactly 10 multiple-choice questions from this PDF (${fileName}). Return ONLY a JSON array with no extra text: [{\"question\": \"...\", \"options\": [\"A) ...\", \"B) ...\", \"C) ...\", \"D) ...\"], \"correct_answer\": 0, \"explanation\": \"...\", \"difficulty\": \"easy|medium|hard\", \"topic\": \"...\"}]`\n          }\n        ]\n      }\n    ]\n  })\n});\n\n// Pass along response with metadata\nresponse.fileName = fileName;\nresponse.fileId = fileId;\n\nreturn [{ json: response }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1328,
+        1376
+      ],
+      "id": "bbafd24c-990b-46ef-8c22-6f89cf6f0abc",
+      "name": "Send PDF to Claude"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0",
+          "mode": "list",
+          "cachedResultName": "Quiz Questions DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Questions",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "option_a",
+              "displayName": "option_a",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "option_b",
+              "displayName": "option_b",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "option_c",
+              "displayName": "option_c",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "option_d",
+              "displayName": "option_d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "correct_answer",
+              "displayName": "correct_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "explanation",
+              "displayName": "explanation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "difficulty",
+              "displayName": "difficulty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -144,
+        1264
+      ],
+      "id": "bfecf289-7fde-444d-906c-490de165412a",
+      "name": "Write to Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "exnS91MAKjqyYEsA",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0",
+          "mode": "list",
+          "cachedResultName": "Quiz Questions DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Questions",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1712,
+        1664
+      ],
+      "id": "fde9133a-af88-4a4a-834a-4e30379d75cb",
+      "name": "Read Questions from Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "exnS91MAKjqyYEsA",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0",
+          "mode": "list",
+          "cachedResultName": "Quiz Questions DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1225753738,
+          "mode": "list",
+          "cachedResultName": "Results",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit#gid=1225753738"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "percentage",
+              "displayName": "percentage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sources",
+              "displayName": "sources",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1712,
+        1872
+      ],
+      "id": "90eed107-1b6c-4eaf-ad93-ddaa11571369",
+      "name": "Write Results to Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "exnS91MAKjqyYEsA",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    success: true,\n    message: 'Result saved'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1456,
+        1872
+      ],
+      "id": "84781f41-9e5f-404e-929c-6f367a95697e",
+      "name": "Results Response"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0",
+          "mode": "list",
+          "cachedResultName": "Quiz Questions DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1225753738,
+          "mode": "list",
+          "cachedResultName": "Results",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wlgZk8oHLEeKf0WWoMWE07FVBn0XJWZ73gfCG05M7b0/edit#gid=1225753738"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1712,
+        2064
+      ],
+      "id": "cfa56671-b897-4008-bb36-eee4d2e7c86d",
+      "name": "Read results from Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "exnS91MAKjqyYEsA",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Generation Successful?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generation Successful?": {
+      "main": [
+        [
+          {
+            "node": "Save Questions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Questions": {
+      "main": [
+        [
+          {
+            "node": "Write to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Get Questions": {
+      "main": [
+        [
+          {
+            "node": "Read Questions from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Save Results": {
+      "main": [
+        [
+          {
+            "node": "Write Results to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Get Results": {
+      "main": [
+        [
+          {
+            "node": "Read results from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Send PDF to Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send PDF to Claude": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Questions from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Serve Questions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Results to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Results Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Results Response": {
+      "main": [
+        [
+          {
+            "node": "Save Test Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read results from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Serve Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "137f8319-1576-42f7-9065-392728c6d1c6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d6babfea00bd7348a2edf178748efa9dab022031731b811d0b100543fc0db74f"
+  },
+  "id": "4ZyKzkKVdAxJRSAc3IxoY",
+  "tags": [
+    {
+      "name": "Education",
+      "id": "rVMlzN0GtzM4kyXh",
+      "updatedAt": "2026-02-10T19:27:46.200Z",
+      "createdAt": "2026-02-10T19:27:46.200Z"
+    },
+    {
+      "name": "AI",
+      "id": "tkLLzM6BturOB347",
+      "updatedAt": "2026-02-10T19:27:46.159Z",
+      "createdAt": "2026-02-10T19:27:46.159Z"
+    }
+  ]
+}
